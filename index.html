@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<meta name="description" content="Offline Weight and Balance calculator for Commander 114.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Commander 114 – Weight & Balance</title>
+<style>
+:root{color-scheme:dark;--bg:#111827;--panel:#1f2937;--field:#111827;--line:#374151;--text:#f3f4f6;--muted:#9ca3af;--accent:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--text);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:20px;margin:0;letter-spacing:.03em}
+.sub,.muted{color:var(--muted);font-size:12px}
+.units{background:var(--panel);padding:9px 12px;border-radius:9px;font-size:12px;color:var(--muted)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:13px}
+.table{display:grid;grid-template-columns:minmax(62px,.85fr) repeat(3,minmax(0,1.15fr));gap:8px;align-items:center}
+.head{font-size:11px;color:var(--muted);font-weight:700;text-align:center}
+.name{font-size:12px;font-weight:700;overflow-wrap:anywhere}
+input{width:100%;min-width:0;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:11px 3px;color:var(--text);font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.total{background:var(--field);border-radius:8px;padding:11px 2px;text-align:center;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.actions{display:flex;justify-content:flex-end;margin-top:12px}
+button{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-weight:650;font-size:13px}
+.result{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:10px}
+.result strong{font-size:17px;font-variant-numeric:tabular-nums}
+.converter{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+label span{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+.converted{background:var(--field);border-radius:8px;padding:11px;text-align:center;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);line-height:1.5}
+@media(max-width:390px){body{padding:10px}.panel{padding:10px}.table{gap:5px;grid-template-columns:minmax(54px,.8fr) repeat(3,minmax(0,1.15fr))}.head{font-size:9px}.name{font-size:10px}input{font-size:13px;padding:10px 2px}.total{font-size:11px;padding:10px 1px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><h1>WEIGHT &amp; BALANCE</h1><div class="sub">COMMANDER 114 · AC11</div></div>
+ <div class="units">LB / IN / LB·IN</div>
+</header>
+<section class="panel">
+ <div class="table">
+  <div class="head" style="text-align:left">ITEM</div><div class="head">WGHT<br>lb</div><div class="head">ARM<br>in</div><div class="head">MOMENT<br>lb·in</div>
+  <div id="rows" style="display:contents"></div>
+ </div>
+ <hr>
+ <div class="table">
+  <div class="name">TOTAL</div><div class="total" id="totalWeight">—</div><div class="total" id="totalCg">—</div><div class="total" id="totalMoment">—</div>
+ </div>
+ <div class="result"><span class="muted">Calculated center of gravity</span><strong id="cgResult">CG: — in</strong></div>
+ <div class="actions"><button id="reset" type="button">↺ Reset table</button></div>
+</section>
+<section class="panel">
+ <h2 style="font-size:15px;margin:0 0 12px">KG → LB CONVERTER</h2>
+ <div class="converter">
+  <label><span>Weight (kg)</span><input id="kg" type="number" step="any" inputmode="decimal" placeholder="0.00"></label>
+  <div><span class="muted" style="display:block;margin-bottom:6px">Weight (lb)</span><div class="converted" id="lb">—</div></div>
+ </div>
+ <p class="muted" style="margin:10px 0 0">1 kg = 2.20462262 lb</p>
+</section>
+<p class="note">Enter any two values in a row; the third is calculated automatically. The TOTAL row sums weights and moments and calculates CG as total moment divided by total weight.</p>
+<p class="note">Important: This is a calculation aid, not an approved aircraft weight-and-balance document. Verify all input data, datum references, fuel conversions and CG limits against the approved documentation for the specific aircraft before flight.</p>
+</main>
+<script>
+(() => {
+ const names=['FWPAX','REPAX','FUEL','BAGGAGE','BEM'], keys=['w','a','m'], data={};
+ const rows=document.getElementById('rows'), fmt=n=>Number.isFinite(n)?n.toFixed(2):'—';
+ names.forEach(name=>{
+  const d=data[name]={w:'',a:'',m:'',auto:null,inputs:{}};
+  const label=document.createElement('div');label.className='name';label.textContent=name;rows.appendChild(label);
+  keys.forEach(k=>{
+   const wrap=document.createElement('div'),input=document.createElement('input');
+   input.type='number';input.step='any';input.inputMode='decimal';input.placeholder='—';input.setAttribute('aria-label',name+' '+k);
+   d.inputs[k]=input;wrap.appendChild(input);rows.appendChild(wrap);
+   input.addEventListener('input',()=>{
+    d[k]=input.value;
+    if(d.auto===k)d.auto=null;
+    if(d.auto&&d.auto!==k){
+     if(d[k]===''){d[d.auto]='';d.inputs[d.auto].value='';d.auto=null;}
+     else if(!calculate(d,d.auto)){d[d.auto]='';d.inputs[d.auto].value='';d.auto=null;}
+    }
+    if(!d.auto){
+     const filled=keys.filter(x=>d[x]!=='');
+     if(filled.length===2){const missing=keys.find(x=>d[x]==='');if(calculate(d,missing))d.auto=missing;}
+    }
+    updateTotals();
+   });
+  });
+ });
+ function calculate(d,target){
+  const w=Number(d.w),a=Number(d.a),m=Number(d.m);let v;
+  if(target==='m'&&d.w!==''&&d.a!=='')v=w*a;
+  else if(target==='a'&&d.w!==''&&d.m!==''&&w!==0)v=m/w;
+  else if(target==='w'&&d.a!==''&&d.m!==''&&a!==0)v=m/a;
+  else return false;
+  if(!Number.isFinite(v))return false;
+  d[target]=String(v);d.inputs[target].value=String(v);return true;
+ }
+ function updateTotals(){
+  let w=0,m=0,any=false;
+  names.forEach(name=>{const d=data[name];if(d.w!==''&&d.m!==''&&Number.isFinite(Number(d.w))&&Number.isFinite(Number(d.m))){w+=Number(d.w);m+=Number(d.m);any=true;}});
+  const cg=w!==0?m/w:NaN;
+  document.getElementById('totalWeight').textContent=any?fmt(w):'—';
+  document.getElementById('totalMoment').textContent=any?fmt(m):'—';
+  document.getElementById('totalCg').textContent=Number.isFinite(cg)?fmt(cg):'—';
+  document.getElementById('cgResult').textContent=Number.isFinite(cg)?'CG: '+fmt(cg)+' in':'CG: — in';
+ }
+ document.getElementById('reset').addEventListener('click',()=>{
+  names.forEach(name=>{const d=data[name];d.auto=null;keys.forEach(k=>{d[k]='';d.inputs[k].value='';});});updateTotals();
+ });
+ document.getElementById('kg').addEventListener('input',e=>{
+  const v=e.target.value;document.getElementById('lb').textContent=v!==''&&Number.isFinite(Number(v))?fmt(Number(v)*2.20462262):'—';
+ });
+ updateTotals();
+})();
+</script>
+<script>if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {})); }</script>
+</body>
+</html>
