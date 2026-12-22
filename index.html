@@ -107,12 +107,6 @@ input.fixed{background:#182231;color:#cbd5e1}
  text-align:center;font-weight:700;font-size:13px;
  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
 }
-.total.over-limit{
- color:#f87171;background:#3b171d
-}
-.limit-warning{
- color:#f87171;font-size:12px;margin-top:8px
-}
 hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .actions{display:flex;justify-content:flex-end;margin-top:12px}
 .result{
@@ -133,18 +127,11 @@ label span,.field-label{
 .form-grid input{text-align:left;padding:10px}
 .editor{display:flex;flex-direction:column;gap:12px}
 .station-editor{
- display:grid;
- grid-template-columns:minmax(0,1fr) 75px 54px 60px auto;
+ display:grid;grid-template-columns:minmax(0,1fr) 95px auto;
  gap:7px;align-items:center;margin-bottom:8px
 }
 .station-editor input{
  padding:9px 6px;font-size:13px;text-align:left
-}
-.station-editor select{
- min-width:0;width:100%;
- background:var(--field);color:var(--text);
- border:1px solid var(--line);border-radius:8px;
- padding:8px 2px
 }
 .station-editor button{padding:8px 10px}
 .section-title{
@@ -167,11 +154,16 @@ label span,.field-label{
  input{font-size:13px;padding:10px 2px}
  .total{font-size:11px;padding:10px 1px}
  .aircraft-chip{max-width:155px}
- .station-editor{
-  grid-template-columns:minmax(0,1fr) 55px 42px 49px auto;
-  gap:4px
- }
+ .station-editor{grid-template-columns:minmax(0,1fr) 75px auto}
 }
+
+.total.over-limit{color:#f87171;background:#3b171d}
+.limit-warning{color:#f87171;font-size:12px;margin-top:8px}
+.station-editor{grid-template-columns:minmax(0,1fr) 75px 54px 60px auto}
+.station-editor select{min-width:0;width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 2px}
+@media(max-width:390px){.station-editor{grid-template-columns:minmax(0,1fr) 55px 42px 49px auto;gap:4px}}
+ .form-grid select{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:15px}
+ .wide{grid-column:1/-1}
 </style>
 </head>
 
@@ -183,7 +175,7 @@ label span,.field-label{
   <h1>WEIGHT &amp; BALANCE</h1>
   <div class="sub" id="aircraftSubtitle">AIRCRAFT PROFILE</div>
  </div>
- <div class="units">LB / IN / LB·IN</div>
+ <div class="units" id="unitsBadge">LB / IN / LB·IN</div>
 </header>
 
 <!-- AIRCRAFT SELECTOR -->
@@ -214,20 +206,28 @@ label span,.field-label{
     <span>Aircraft type / model</span>
     <input id="profileType" maxlength="40" placeholder="AC11">
    </label>
+   <label class="wide">
+    <span>Units</span>
+    <select id="profileUnits">
+     <option value="imperial">Imperial (lb / in)</option>
+     <option value="metricCm">Metric (kg / cm)</option>
+     <option value="metricM">Metric (kg / m)</option>
+    </select>
+   </label>
    <label>
-    <span>MTOW (lb)</span>
+    <span id="mtowLabel">MTOW (lb)</span>
     <input id="profileMtow" type="number" step="any" placeholder="Optional">
    </label>
    <label>
-    <span>MZFM (lb)</span>
+    <span id="mzfmLabel">MZFM (lb)</span>
     <input id="profileMzfm" type="number" step="any" placeholder="Optional">
    </label>
    <label>
-    <span>BEM weight (lb)</span>
+    <span id="bemWeightLabel">BEM weight (lb)</span>
     <input id="profileBemWeight" type="number" step="any" placeholder="From weighing">
    </label>
    <label>
-    <span>BEM ARM (in)</span>
+    <span id="bemArmLabel">BEM ARM (in)</span>
     <input id="profileBemArm" type="number" step="any" placeholder="Latest weighing">
    </label>
   </div>
@@ -237,9 +237,7 @@ label span,.field-label{
   <div class="section-title">
    <div>
     <h2 style="margin:0">Loading stations</h2>
-    <div class="status">
-     Station name, ARM, row number and type (Load / Fuel).
-    </div>
+    <div class="status" id="stationHelp">Station name, ARM, row number and type (Load / Fuel).</div>
    </div>
    <button class="small" id="addStation">＋ Add station</button>
   </div>
@@ -262,9 +260,9 @@ label span,.field-label{
 <section class="panel">
  <div class="table">
   <div class="head" style="text-align:left">ITEM</div>
-  <div class="head">WGHT<br>lb</div>
-  <div class="head">ARM<br>in</div>
-  <div class="head">MOMENT<br>lb·in</div>
+  <div class="head">WGHT<br><span id="weightUnit">lb</span></div>
+  <div class="head">ARM<br><span id="armUnit">in</span></div>
+  <div class="head">MOMENT<br><span id="momentUnit">lb·in</span></div>
   <div id="rows" style="display:contents"></div>
  </div>
 
@@ -278,7 +276,6 @@ label span,.field-label{
  </div>
 
  <div id="limitWarning" class="limit-warning" role="status"></div>
-
  <div class="result">
   <span class="muted">Calculated center of gravity</span>
   <strong id="cgResult">CG: — in</strong>
@@ -325,26 +322,69 @@ label span,.field-label{
 const STORAGE_KEY = "commander114-wb-aircraft-v1";
 const $ = id => document.getElementById(id);
 const keys = ["w","a","m"];
+const UNITS = {
+ imperial: {w:"lb",a:"in",m:"lb·in", mass:0.45359237,length:0.0254},
+ metricCm: {w:"kg",a:"cm",m:"kg·cm",mass:1,length:0.01},
+ metricM: {w:"kg",a:"m",m:"kg·m",mass:1,length:1}
+};
+const validUnit = value => Object.prototype.hasOwnProperty.call(UNITS,value) ? value : "imperial";
+const units = value => UNITS[validUnit(value)];
+let draftUnit = "imperial";
+
+function convert(value,kind,from,to) {
+ if(!safeNumber(value) || from===to) return value ?? "";
+ const f=units(from), t=units(to);
+ const factor=kind==="w" ? f.mass/t.mass :
+  kind==="a" ? f.length/t.length :
+  (f.mass/t.mass)*(f.length/t.length);
+ return String(Number(value)*factor);
+}
+
+function renderUnits() {
+ const u=units(activeProfile().units);
+ $("unitsBadge").textContent=(u.w+" / "+u.a+" / "+u.m).toUpperCase();
+ $("weightUnit").textContent=u.w;
+ $("armUnit").textContent=u.a;
+ $("momentUnit").textContent=u.m;
+}
+
+function renderEditorUnits() {
+ const u=units(draftUnit);
+ $("mtowLabel").textContent="MTOW ("+u.w+")";
+ $("mzfmLabel").textContent="MZFM ("+u.w+")";
+ $("bemWeightLabel").textContent="BEM weight ("+u.w+")";
+ $("bemArmLabel").textContent="BEM ARM ("+u.a+")";
+ $("stationHelp").textContent="Station name, ARM ("+u.a+"), row number and type (Load / Fuel).";
+}
+
+$("profileUnits").addEventListener("change",()=>{
+ const next=validUnit($("profileUnits").value);
+ for(const id of ["profileMtow","profileMzfm","profileBemWeight","profileBemArm"]) {
+  $(id).value=convert($(id).value,id==="profileBemArm"?"a":"w",draftUnit,next);
+ }
+ draftStations.forEach(station=>{
+  station.arm=convert(station.arm,"a",draftUnit,next);
+  keys.forEach(key=>{station[key]=convert(station[key],key,draftUnit,next);});
+ });
+ draftUnit=next;
+ renderEditorUnits();
+ renderStationEditor();
+});
 
 const makeId = () =>
  "id-" + Date.now().toString(36) +
  Math.random().toString(36).slice(2,7);
 
 const makeStation = (name,arm="") => ({
- id:makeId(),
- name,
- arm,
- isFuel:name.toUpperCase()==="FUEL",
- w:"",
- a:arm,
- m:"",
- auto:null
+ id:makeId(),name,arm,isFuel:name.toUpperCase()==="FUEL",
+ w:"",a:arm,m:"",auto:null
 });
 
 const defaultAircraft = {
  id:"commander114-default",
  name:"Commander 114",
  type:"AC11",
+ units:"imperial",
  mtow:"3140",
  mzfm:"2852",
  bemWeight:"",
@@ -388,18 +428,17 @@ function saveAll() {
 function loadAll() {
  try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-
   if(saved && Array.isArray(saved.profiles) && saved.profiles.length) {
    profiles = saved.profiles;
    activeId = profiles.some(p => p.id === saved.activeId)
     ? saved.activeId : profiles[0].id;
 
    profiles.forEach(profile => {
+    profile.units=validUnit(profile.units);
     profile.stations = (profile.stations || []).map(station => ({
      id:station.id || makeId(),
      name:station.name || "STATION",
-     isFuel:station.isFuel ??
-      (String(station.name).trim().toUpperCase()==="FUEL"),
+     isFuel:station.isFuel ?? (String(station.name).trim().toUpperCase()==="FUEL"),
      arm:station.arm ?? "",
      w:station.w ?? "",
      a:station.a ?? station.arm ?? "",
@@ -431,13 +470,12 @@ function renderAircraftList() {
   subtitle.textContent = profile.type || "Aircraft";
 
   button.append(title,subtitle);
-
   button.addEventListener("click",() => {
+   closeEditor();
    activeId = profile.id;
    saveAll();
    renderAll();
   });
-
   list.appendChild(button);
  });
 
@@ -451,13 +489,13 @@ function calculate(station,target) {
  const m = Number(station.m);
  let value;
 
- if(target === "m" && station.w !== "" && station.a !== "") {
+ if(target === "m" && safeNumber(station.w) && safeNumber(station.a)) {
   value = w*a;
  } else if(target === "a" &&
-           station.w !== "" && station.m !== "" && w !== 0) {
+           safeNumber(station.w) && safeNumber(station.m) && w !== 0) {
   value = m/w;
  } else if(target === "w" &&
-           station.a !== "" && station.m !== "" && a !== 0) {
+           safeNumber(station.a) && safeNumber(station.m) && a !== 0) {
   value = m/a;
  } else {
   return false;
@@ -468,8 +506,7 @@ function calculate(station,target) {
  station[target] = String(value);
 
  if(station.inputs && station.inputs[target]) {
-  station.inputs[target].value =
-   target === "a" ? fmt(value) : String(value);
+  station.inputs[target].value = fmt(value);
  }
 
  return true;
@@ -477,103 +514,46 @@ function calculate(station,target) {
 
 function updateTotals() {
  const profile = activeProfile();
-
- let weight = 0;
- let moment = 0;
- let zfw = 0;
- let any = false;
- let complete = true;
-
+ const u=units(profile.units);
+ let weight = 0, moment = 0, zfw = 0;
+ let any = false, complete = true;
  profile.stations.forEach(station => {
   if(safeNumber(station.w)) {
    const w = Number(station.w);
-
    weight += w;
-
-   if(!station.isFuel) {
-    zfw += w;
-   }
-
+   if(!station.isFuel) zfw += w;
    any = true;
-
    if(safeNumber(station.m)) {
     moment += Number(station.m);
-   } else if(w !== 0) {
-    complete = false;
+    if((w===0 && Number(station.m)!==0) || (w!==0 && (!safeNumber(station.a) ||
+       Math.abs(w*Number(station.a)-Number(station.m))>1e-8*Math.max(1,Math.abs(Number(station.m)))))) complete=false;
    }
-
+   else if(w !== 0) complete = false;
   } else if(safeNumber(station.m) && Number(station.m)!==0) {
    complete = false;
   }
  });
-
  if(safeNumber(profile.bemWeight)) {
   const w = Number(profile.bemWeight);
-
   weight += w;
   zfw += w;
   any = true;
-
-  if(safeNumber(profile.bemArm)) {
-   moment += w*Number(profile.bemArm);
-  } else {
-   complete = false;
-  }
- } else {
-  complete = false;
- }
-
+  if(safeNumber(profile.bemArm)) moment += w*Number(profile.bemArm);
+  else complete = false;
+ } else complete = false;
  const cg = complete && weight !== 0 ? moment/weight : NaN;
-
- const overMtow =
-  any &&
-  safeNumber(profile.mtow) &&
-  weight > Number(profile.mtow);
-
- const overMzfm =
-  any &&
-  safeNumber(profile.mzfm) &&
-  zfw > Number(profile.mzfm);
-
+ const overMtow = any && safeNumber(profile.mtow) && weight - Number(profile.mtow) > 1e-9*Math.max(1,Math.abs(Number(profile.mtow)));
+ const overMzfm = any && safeNumber(profile.mzfm) && zfw - Number(profile.mzfm) > 1e-9*Math.max(1,Math.abs(Number(profile.mzfm)));
  $("totalWeight").textContent = any ? fmt(weight) : "—";
-
- $("totalWeight").classList.toggle(
-  "over-limit",
-  overMtow || overMzfm
- );
-
+ $("totalWeight").classList.toggle("over-limit",overMtow || overMzfm);
  const warnings = [];
-
- if(overMzfm) {
-  warnings.push(
-   "MZFM exceeded: ZFW " +
-   fmt(zfw) + " / " +
-   fmt(Number(profile.mzfm)) + " lb"
-  );
- }
-
- if(overMtow) {
-  warnings.push(
-   "MTOW exceeded: " +
-   fmt(weight) + " / " +
-   fmt(Number(profile.mtow)) + " lb"
-  );
- }
-
- if(!complete) {
-  warnings.push("Incomplete weight / moment data");
- }
-
+ if(overMzfm) warnings.push("MZFM exceeded: ZFW "+fmt(zfw)+" / "+fmt(Number(profile.mzfm))+" "+u.w);
+ if(overMtow) warnings.push("MTOW exceeded: "+fmt(weight)+" / "+fmt(Number(profile.mtow))+" "+u.w);
+ if(!complete) warnings.push("Incomplete weight / moment data");
  $("limitWarning").textContent = warnings.join(" · ");
-
- $("totalMoment").textContent =
-  any && complete ? fmt(moment) : "—";
-
- $("totalCg").textContent =
-  Number.isFinite(cg) ? fmt(cg) : "—";
-
- $("cgResult").textContent =
-  Number.isFinite(cg) ? "CG: "+fmt(cg)+" in" : "CG: — in";
+ $("totalMoment").textContent = any && complete ? fmt(moment) : "—";
+ $("totalCg").textContent = Number.isFinite(cg) ? fmt(cg) : "—";
+ $("cgResult").textContent = Number.isFinite(cg) ? "CG: "+fmt(cg)+" "+u.a : "CG: — "+u.a;
 }
 
 function renderRows() {
@@ -598,50 +578,30 @@ function renderRows() {
    input.step = "any";
    input.inputMode = "decimal";
    input.placeholder = "—";
-
-   input.value =
-    key === "a" &&
-    station.auto === "a" &&
-    safeNumber(station.a)
-     ? fmt(Number(station.a))
-     : (station[key] ?? "");
-
+   input.value = safeNumber(station[key]) ? fmt(Number(station[key])) : "";
    input.setAttribute("aria-label",station.name+" "+key);
 
    station.inputs[key] = input;
 
    input.addEventListener("input",() => {
     station[key] = input.value;
-
-    if(station.auto === key) station.auto = null;
-
-    if(station.auto && station.auto !== key) {
-     const target = station.auto;
-
-     if(station[key] === "") {
-      station[target] = "";
-
-      if(station.inputs[target]) {
-       station.inputs[target].value = "";
-      }
-
-      station.auto = null;
-
-     } else if(!calculate(station,target)) {
-      station[target] = "";
-      station.auto = null;
+    let target=station.auto;
+    if(target===key || (!target && keys.every(k=>safeNumber(station[k])))) {
+     target=key==="m" ? "a" : "m";
+    }
+    if(target && target!==key) {
+     if(calculate(station,target)) station.auto=target;
+     else {
+      station[target]="";
+      station.inputs[target].value="";
+      station.auto=null;
      }
     }
-
     if(!station.auto) {
-     const filled = keys.filter(k => station[k] !== "");
-
-     if(filled.length === 2) {
-      const missing = keys.find(k => station[k] === "");
-
-      if(calculate(station,missing)) {
-       station.auto = missing;
-      }
+     const filled=keys.filter(k=>safeNumber(station[k]));
+     if(filled.length===2) {
+      const missing=keys.find(k=>!safeNumber(station[k]));
+      if(calculate(station,missing)) station.auto=missing;
      }
     }
 
@@ -649,6 +609,12 @@ function renderRows() {
     saveAll();
    });
 
+   input.addEventListener("focus",()=>{
+    if(safeNumber(station[key])) input.value=station[key];
+   });
+   input.addEventListener("blur",()=>{
+    input.value=safeNumber(station[key]) ? fmt(Number(station[key])) : "";
+   });
    wrap.appendChild(input);
    rows.appendChild(wrap);
   });
@@ -662,7 +628,6 @@ function renderRows() {
 
  const bemWeight = profile.bemWeight || "";
  const bemArm = profile.bemArm || "";
-
  const bemMoment =
   safeNumber(bemWeight) && safeNumber(bemArm)
    ? String(Number(bemWeight)*Number(bemArm)) : "";
@@ -674,10 +639,8 @@ function renderRows() {
   input.type = "text";
   input.readOnly = true;
   input.className = "fixed";
-
   input.value = value === "" ? "" :
    safeNumber(value) ? fmt(Number(value)) : value;
-
   input.placeholder = "Set in profile";
 
   wrap.appendChild(input);
@@ -687,6 +650,7 @@ function renderRows() {
 
 function renderAll() {
  renderAircraftList();
+ renderUnits();
  renderRows();
  updateTotals();
 }
@@ -705,7 +669,6 @@ function renderStationEditor() {
   name.placeholder = "Station name";
   name.value = station.name;
   name.setAttribute("aria-label","Station name");
-
   name.addEventListener("input",() => {
    station.name = name.value;
   });
@@ -714,49 +677,12 @@ function renderStationEditor() {
   arm.type = "number";
   arm.step = "any";
   arm.inputMode = "decimal";
-  arm.placeholder = "ARM";
+  arm.placeholder = "ARM ("+units(draftUnit).a+")";
   arm.value = station.arm;
   arm.setAttribute("aria-label","Default ARM");
-
   arm.addEventListener("input",() => {
    station.arm = arm.value;
-  });
-
-  // STATION ROW POSITION
-  const position = document.createElement("select");
-  position.setAttribute("aria-label","Row position");
-
-  draftStations.forEach((_,i) => {
-   const option = document.createElement("option");
-   option.value = String(i);
-   option.textContent = String(i+1);
-   position.appendChild(option);
-  });
-
-  position.value = String(index);
-
-  position.addEventListener("change",() => {
-   const target = Number(position.value);
-   const [moved] = draftStations.splice(index,1);
-   draftStations.splice(target,0,moved);
-   renderStationEditor();
-  });
-
-  // STATION TYPE: LOAD OR FUEL
-  const kind = document.createElement("select");
-  kind.setAttribute("aria-label","Station type");
-
-  [["load","Load"],["fuel","Fuel"]].forEach(([value,text]) => {
-   const option = document.createElement("option");
-   option.value = value;
-   option.textContent = text;
-   kind.appendChild(option);
-  });
-
-  kind.value = station.isFuel ? "fuel" : "load";
-
-  kind.addEventListener("change",() => {
-   station.isFuel = kind.value === "fuel";
+   station.armEdited=true;
   });
 
   const remove = document.createElement("button");
@@ -770,6 +696,31 @@ function renderStationEditor() {
    renderStationEditor();
   });
 
+  const position = document.createElement("select");
+  position.setAttribute("aria-label","Row position");
+  draftStations.forEach((_,i) => {
+   const option = document.createElement("option");
+   option.value = String(i);
+   option.textContent = String(i+1);
+   position.appendChild(option);
+  });
+  position.value = String(index);
+  position.addEventListener("change",() => {
+   const target = Number(position.value);
+   const [moved] = draftStations.splice(index,1);
+   draftStations.splice(target,0,moved);
+   renderStationEditor();
+  });
+  const kind = document.createElement("select");
+  kind.setAttribute("aria-label","Station type");
+  [["load","Load"],["fuel","Fuel"]].forEach(([value,text]) => {
+   const option = document.createElement("option");
+   option.value = value;
+   option.textContent = text;
+   kind.appendChild(option);
+  });
+  kind.value = station.isFuel ? "fuel" : "load";
+  kind.addEventListener("change",() => {station.isFuel = kind.value === "fuel";});
   row.append(name,arm,position,kind,remove);
   list.appendChild(row);
  });
@@ -810,17 +761,16 @@ function openEditor(profile) {
  $("profileBemWeight").value = source.bemWeight || "";
  $("profileBemArm").value = source.bemArm || "";
 
- draftStations = source.stations.map(s => ({...s}));
-
+ draftUnit=validUnit(source.units);
+ $("profileUnits").value=draftUnit;
+ draftStations = source.stations.map(({inputs,...s}) => ({...s,armEdited:false}));
+ renderEditorUnits();
  $("deleteAircraft").classList.toggle("hidden",!profile);
 
  renderStationEditor();
-
  $("editorPanel").classList.remove("hidden");
-
  $("editorPanel").scrollIntoView({
-  behavior:"smooth",
-  block:"start"
+  behavior:"smooth",block:"start"
  });
 }
 
@@ -830,9 +780,7 @@ function closeEditor() {
  draftStations = [];
 }
 
-$("addAircraft").addEventListener("click",() => {
- openEditor(null);
-});
+$("addAircraft").addEventListener("click",() => openEditor(null));
 
 $("editAircraft").addEventListener("click",() => {
  openEditor(activeProfile());
@@ -871,52 +819,20 @@ $("saveAircraft").addEventListener("click",() => {
   id:existing ? existing.id : makeId(),
   name,
   type:$("profileType").value.trim(),
+  units:draftUnit,
   mtow:$("profileMtow").value,
   mzfm:$("profileMzfm").value,
   bemWeight:$("profileBemWeight").value,
   bemArm:$("profileBemArm").value,
 
-  stations:stations.map(station => {
-   const previous = existing
-    ? existing.stations.find(s => s.id === station.id)
-    : null;
-
-   const oldDefault = previous ? previous.arm : "";
-   const oldArm = previous ? previous.a : "";
-
-   const armChanged =
-    String(station.arm) !== String(oldDefault);
-
-   return {
-    id:station.id || makeId(),
-    name:station.name,
-    isFuel:!!station.isFuel,
-    arm:station.arm || "",
-    w:previous ? previous.w : "",
-
-    a:armChanged
-     ? (station.arm || "")
-     : (oldArm || station.arm || ""),
-
-    m:armChanged
-     ? (
-      previous &&
-      safeNumber(previous.w) &&
-      safeNumber(station.arm)
-       ? String(Number(previous.w)*Number(station.arm))
-       : ""
-     )
-     : (previous ? previous.m : ""),
-
-    auto:armChanged
-     ? (
-      previous &&
-      safeNumber(previous.w) &&
-      safeNumber(station.arm)
-       ? "m" : null
-     )
-     : (previous ? previous.auto : null)
-   };
+  stations:stations.map(({armEdited,inputs,...station}) => {
+   if(armEdited) {
+    station.a=station.arm;
+    station.m=safeNumber(station.w) && safeNumber(station.a)
+     ? String(Number(station.w)*Number(station.a)) : "";
+    station.auto=station.m!=="" ? "m" : null;
+   }
+   return station;
   })
  };
 
@@ -929,7 +845,6 @@ $("saveAircraft").addEventListener("click",() => {
  }
 
  activeId = profile.id;
-
  saveAll();
  closeEditor();
  renderAll();
@@ -976,8 +891,7 @@ $("kg").addEventListener("input",event => {
 
  $("lb").textContent =
   value !== "" && Number.isFinite(Number(value))
-   ? fmt(Number(value)*2.20462262)
-   : "—";
+   ? fmt(Number(value)*2.20462262) : "—";
 });
 
 loadAll();
