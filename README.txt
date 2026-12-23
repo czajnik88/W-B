@@ -1,4 +1,4 @@
-COMMANDER 114 WEIGHT & BALANCE — PWA
+WEIGHT & BALANCE — PWA
 
 Obsah:
 - index.html: kalkulačka
